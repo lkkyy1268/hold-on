@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Bell,
   ChevronRight,
   Download,
   LogOut,
@@ -15,6 +16,7 @@ import {
 import { User } from 'firebase/auth';
 import { HoldOnCollection, HoldOnItem, HoldOnTag, ThemePalette } from '../types';
 import { HoldOnDataset, parseBackupFile } from '../db/storage';
+import { NotificationPermissionState } from '../hooks/useReminderNotifications';
 import { getItemImages } from '../utils/image';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { ConfirmDialog } from './BatchModals';
@@ -33,6 +35,9 @@ interface SettingsViewProps {
   onClearAll: () => void;
   onSignOut: () => void;
   onGoogleSignIn: () => void;
+  notificationPermission: NotificationPermissionState;
+  onRequestNotificationPermission: () => Promise<NotificationPermissionState>;
+  onSendTestNotification: () => Promise<boolean>;
   onNotify: (msg: string, tone?: 'default' | 'accent' | 'danger') => void;
 }
 
@@ -50,6 +55,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onClearAll,
   onSignOut,
   onGoogleSignIn,
+  notificationPermission,
+  onRequestNotificationPermission,
+  onSendTestNotification,
   onNotify,
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -246,6 +254,102 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <ChevronRight className="h-5 w-5" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
             </div>
           </button>
+        </section>
+
+        {/* 提醒通知 */}
+        <section className="space-y-2">
+          <h2 className="px-1 text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+            提醒通知
+          </h2>
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                style={{
+                  backgroundColor:
+                    notificationPermission === 'granted'
+                      ? 'var(--accent-secondary-soft)'
+                      : 'var(--bg-surface-2)',
+                  color:
+                    notificationPermission === 'granted'
+                      ? 'var(--accent-secondary)'
+                      : 'var(--text-secondary)',
+                }}
+              >
+                <Bell className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[15px] font-medium" style={{ color: 'var(--text-primary)' }}>
+                  {notificationPermission === 'granted'
+                    ? '已開啟提醒通知'
+                    : notificationPermission === 'denied'
+                      ? '瀏覽器已封鎖通知'
+                      : notificationPermission === 'unsupported'
+                        ? '僅支援應用內提醒'
+                        : '尚未開啟系統通知'}
+                </p>
+                <p className="text-[12px] truncate" style={{ color: 'var(--text-muted)' }}>
+                  {notificationPermission === 'granted'
+                    ? '到期時會顯示系統通知與頁面橫幅'
+                    : notificationPermission === 'denied'
+                      ? '請到瀏覽器設定允許通知；應用內仍會提醒'
+                      : notificationPermission === 'unsupported'
+                        ? '此瀏覽器環境無法發送系統通知'
+                        : '開啟後到期時會跳出提醒通知'}
+                </p>
+              </div>
+            </div>
+
+            {notificationPermission === 'default' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const next = await onRequestNotificationPermission();
+                  if (next === 'granted') {
+                    onNotify('已開啟提醒通知', 'accent');
+                  } else if (next === 'denied') {
+                    onNotify('未允許通知，請至瀏覽器設定開啟', 'danger');
+                  }
+                }}
+                className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl px-3.5 text-[13px] font-semibold whitespace-nowrap"
+                style={{
+                  backgroundColor: 'var(--accent-primary)',
+                  color: 'var(--accent-primary-ink)',
+                }}
+              >
+                開啟通知
+              </button>
+            )}
+
+            {notificationPermission === 'granted' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await onSendTestNotification();
+                  onNotify(
+                    ok ? '已發送測試通知' : '無法顯示系統通知，請檢查系統勿擾設定',
+                    ok ? 'accent' : 'danger'
+                  );
+                }}
+                className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl border px-3.5 text-[13px] font-medium whitespace-nowrap hover:bg-white/5"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                測試通知
+              </button>
+            )}
+          </div>
+          <p className="px-1 text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+            開啟頁面或切回 App 時會自動檢查到期提醒，同時顯示應用內提醒橫幅；若在 iPhone 上關閉 App 後仍需背景推播，需先「加入主畫面」並搭配推播伺服器。
+          </p>
         </section>
 
         {/* 加入主畫面 / PWA Install */}

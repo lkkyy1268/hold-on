@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { Bookmark, Folder, Settings, WifiOff } from 'lucide-react';
+import { Bell, Bookmark, Folder, Settings, WifiOff, X } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
   ActiveTab,
@@ -48,6 +48,7 @@ import { applyThemePalette } from './utils/color';
 import { getItemImages } from './utils/image';
 import { getFilterPlatformBucket } from './utils/url';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { useReminderNotifications } from './hooks/useReminderNotifications';
 import { LoginScreen } from './components/LoginScreen';
 import { HomeView } from './components/HomeView';
 import { CollectionsView } from './components/CollectionsView';
@@ -279,6 +280,14 @@ export default function App() {
     () => ({ collections, tags, items }),
     [collections, tags, items]
   );
+
+  const {
+    permission: notificationPermission,
+    dueQueue,
+    requestPermission: requestNotificationPermission,
+    sendTestNotification,
+    dismissDue,
+  } = useReminderNotifications(items, Boolean(user || isGuest));
 
   // Keep open detail modal synced with updated item
   useEffect(() => {
@@ -845,6 +854,77 @@ export default function App() {
         </div>
       )}
 
+      {/* In-app Due Reminder Banner */}
+      {dueQueue.length > 0 && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed left-3 right-3 z-[85] mx-auto max-w-lg rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl animate-sheet-up"
+          style={{
+            top: 'calc(var(--safe-top) + 0.75rem)',
+            backgroundColor: 'var(--bg-sheet)',
+            borderColor: 'var(--accent-primary)',
+          }}
+        >
+          <div className="flex items-start gap-3">
+            <span
+              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+              style={{
+                backgroundColor: 'var(--accent-primary-soft)',
+                color: 'var(--accent-primary)',
+              }}
+            >
+              <Bell className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[12px] font-semibold" style={{ color: 'var(--accent-primary)' }}>
+                提醒已到期{dueQueue.length > 1 ? `（共 ${dueQueue.length} 則）` : ''}
+              </p>
+              <p className="mt-0.5 truncate text-[14px] font-medium" style={{ color: 'var(--text-primary)' }}>
+                {dueQueue[0].title || dueQueue[0].url || '未命名收藏'}
+              </p>
+              <div className="mt-2.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = dueQueue[0];
+                    dismissDue(target.id);
+                    setDetailItem({ item: target, label: '提醒到期' });
+                  }}
+                  className="min-h-[34px] rounded-xl px-3.5 text-[12px] font-semibold"
+                  style={{
+                    backgroundColor: 'var(--accent-primary)',
+                    color: 'var(--accent-primary-ink)',
+                  }}
+                >
+                  查看收藏
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dismissDue(dueQueue[0].id)}
+                  className="min-h-[34px] rounded-xl border px-3 text-[12px] font-medium"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  知道了
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => dismissDue(dueQueue[0].id)}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+              style={{ color: 'var(--text-muted)' }}
+              aria-label="關閉提醒"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main View */}
       <main>
         {activeTab === 'home' && (
@@ -926,6 +1006,9 @@ export default function App() {
             onClearAll={() => void handleClearAll()}
             onSignOut={() => void handleSignOut()}
             onGoogleSignIn={() => void handleGoogleSignInFromSettings()}
+            notificationPermission={notificationPermission}
+            onRequestNotificationPermission={requestNotificationPermission}
+            onSendTestNotification={sendTestNotification}
             onNotify={notify}
           />
         )}
@@ -1004,6 +1087,8 @@ export default function App() {
         allItems={items}
         collections={collections}
         tags={tags}
+        notificationPermission={notificationPermission}
+        onRequestNotificationPermission={requestNotificationPermission}
         onClose={() => {
           setFormOpen(false);
           setEditingItem(null);

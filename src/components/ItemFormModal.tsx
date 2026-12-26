@@ -25,6 +25,7 @@ import {
   sanitizeUrlInput,
   toDatetimeLocalValue,
 } from '../utils/url';
+import { NotificationPermissionState } from '../hooks/useReminderNotifications';
 import { ConfirmDialog } from './BatchModals';
 
 interface ItemFormModalProps {
@@ -33,6 +34,8 @@ interface ItemFormModalProps {
   allItems: HoldOnItem[];
   collections: HoldOnCollection[];
   tags: HoldOnTag[];
+  notificationPermission?: NotificationPermissionState;
+  onRequestNotificationPermission?: () => Promise<NotificationPermissionState>;
   onClose: () => void;
   onCreateTag: (name: string) => HoldOnTag;
   onSave: (item: HoldOnItem, isEdit: boolean) => void;
@@ -45,6 +48,8 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   allItems,
   collections,
   tags,
+  notificationPermission,
+  onRequestNotificationPermission,
   onClose,
   onCreateTag,
   onSave,
@@ -746,6 +751,27 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                   color: 'var(--text-primary)',
                 }}
               />
+
+              {reminderAt && notificationPermission === 'default' && onRequestNotificationPermission && (
+                <button
+                  type="button"
+                  onClick={() => void onRequestNotificationPermission()}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[12px] font-medium transition-colors hover:bg-white/5"
+                  style={{
+                    backgroundColor: 'var(--accent-primary-soft)',
+                    borderColor: 'var(--accent-primary)',
+                    color: 'var(--accent-primary)',
+                  }}
+                >
+                  <span>尚未開啟通知權限，點此開啟到期提醒</span>
+                  <span className="shrink-0 font-semibold">開啟</span>
+                </button>
+              )}
+              {reminderAt && notificationPermission === 'denied' && (
+                <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                  瀏覽器已封鎖系統通知，到期時仍會於畫面頂部顯示應用內提醒。
+                </p>
+              )}
             </div>
 
             {/* Collection */}
