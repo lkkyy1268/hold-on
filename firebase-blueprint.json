@@ -1,0 +1,276 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe per-user HoldOn profile metadata stored without PII email.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name from Google account.",
+          "maxLength": 100
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional profile avatar URL.",
+          "maxLength": 1000
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-enforced creation timestamp."
+        },
+        "serverUpdatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-enforced update timestamp."
+        }
+      },
+      "required": ["ownerId", "displayName", "photoUrl", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "UserPrivateAccount": {
+      "title": "UserPrivateAccount",
+      "description": "Private PII document storing the verified owner email address.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "serverUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "serverUpdatedAt"]
+    },
+    "HoldOnCollection": {
+      "title": "HoldOnCollection",
+      "description": "User-defined bookmark collection folder.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "color": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "serverUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "name", "color", "createdAt", "updatedAt", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "HoldOnTag": {
+      "title": "HoldOnTag",
+      "description": "User-defined bookmark tag.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "serverUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "name", "createdAt", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "HoldOnItem": {
+      "title": "HoldOnItem",
+      "description": "Saved link, note, reminder, and metadata compatible with HoldOn Android v2 JSON backup. Binary/base64 local photos are stored strictly in IndexedDB.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "hasLocalImages": {
+          "type": "boolean"
+        },
+        "platform": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "domain": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "collectionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "isArchived": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "reminderAt": {
+          "type": "number"
+        },
+        "ocrText": {
+          "type": "string",
+          "maxLength": 6000
+        },
+        "normalizedUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "tagIds": {
+          "type": "array"
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "serverUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "url",
+        "title",
+        "description",
+        "imageUrl",
+        "hasLocalImages",
+        "platform",
+        "domain",
+        "collectionId",
+        "note",
+        "isRead",
+        "isArchived",
+        "createdAt",
+        "updatedAt",
+        "reminderAt",
+        "ocrText",
+        "normalizedUrl",
+        "tagIds",
+        "serverCreatedAt",
+        "serverUpdatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only HoldOn profile document without email PII."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateAccount" },
+      "description": "Owner-only private account document storing email PII."
+    },
+    "/users/{userId}/collections/{collectionId}": {
+      "schema": { "$ref": "#/entities/HoldOnCollection" },
+      "description": "Owner-only custom collections."
+    },
+    "/users/{userId}/tags/{tagId}": {
+      "schema": { "$ref": "#/entities/HoldOnTag" },
+      "description": "Owner-only tags."
+    },
+    "/users/{userId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/HoldOnItem" },
+      "description": "Owner-only saved bookmarks, notes, and reminders."
+    }
+  }
+}

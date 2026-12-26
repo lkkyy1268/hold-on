@@ -1,0 +1,279 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidHexColor(c) {
+      return c is string && c.size() == 7 && c.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    // ---- Validation Blueprints (no existing()/diff() inside) ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'photoUrl', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'displayName', 'photoUrl', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.displayName is string && data.displayName.size() <= 100 &&
+        data.photoUrl is string && data.photoUrl.size() <= 1000 &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidPrivateAccount(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'serverUpdatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'email', 'serverUpdatedAt']) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.email is string && data.email.size() <= 254 &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidCollection(data, userId, collectionId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'color', 'createdAt', 'updatedAt', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'name', 'color', 'createdAt', 'updatedAt', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.id == collectionId &&
+        isValidId(data.id) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isValidHexColor(data.color) &&
+        data.createdAt is number &&
+        data.updatedAt is number &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidTag(data, userId, tagId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'createdAt', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'name', 'createdAt', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.id == tagId &&
+        isValidId(data.id) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.createdAt is number &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidTagIdsList(tagIds) {
+      return tagIds is list &&
+        tagIds.size() <= 50 &&
+        (tagIds.size() == 0 || (tagIds[0] is string && tagIds[0].size() >= 1 && tagIds[0].size() <= 128));
+    }
+
+    function isValidItem(data, userId, itemId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'url', 'title', 'description', 'imageUrl',
+          'hasLocalImages', 'platform', 'domain', 'collectionId', 'note',
+          'isRead', 'isArchived', 'createdAt', 'updatedAt', 'reminderAt',
+          'ocrText', 'normalizedUrl', 'tagIds', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'url', 'title', 'description', 'imageUrl',
+          'hasLocalImages', 'platform', 'domain', 'collectionId', 'note',
+          'isRead', 'isArchived', 'createdAt', 'updatedAt', 'reminderAt',
+          'ocrText', 'normalizedUrl', 'tagIds', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.id == itemId &&
+        isValidId(data.id) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.url is string && data.url.size() <= 2048 &&
+        data.title is string && data.title.size() <= 300 &&
+        data.description is string && data.description.size() <= 4000 &&
+        data.imageUrl is string && data.imageUrl.size() <= 2048 &&
+        data.hasLocalImages is bool &&
+        data.platform is string && data.platform.size() <= 60 &&
+        data.domain is string && data.domain.size() <= 255 &&
+        (data.collectionId == null || isValidId(data.collectionId)) &&
+        data.note is string && data.note.size() <= 4000 &&
+        data.isRead is bool &&
+        data.isArchived is bool &&
+        data.createdAt is number &&
+        data.updatedAt is number &&
+        (data.reminderAt == null || data.reminderAt is number) &&
+        data.ocrText is string && data.ocrText.size() <= 6000 &&
+        data.normalizedUrl is string && data.normalizedUrl.size() <= 2048 &&
+        isValidTagIdsList(data.tagIds) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function collectionExistsForOwner(userId, colId) {
+      return colId == null || exists(/databases/$(database)/documents/users/$(userId)/collections/$(colId));
+    }
+
+    // ---- User Profile (Non-PII) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().serverCreatedAt == request.time &&
+        incoming().serverUpdatedAt == request.time;
+
+      allow update: if isValidUserProfile(incoming(), userId) &&
+        isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().serverCreatedAt == existing().serverCreatedAt &&
+        incoming().serverUpdatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'serverUpdatedAt']);
+
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      // ---- Private PII Document (email) ----
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'account' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'account' &&
+          isValidPrivateAccount(incoming(), userId) &&
+          incoming().serverUpdatedAt == request.time;
+
+        allow update: if isValidPrivateAccount(incoming(), userId) &&
+          isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'account' &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().serverUpdatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'serverUpdatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'account' && isVerifiedOwner(userId);
+      }
+
+      // ---- Collections Subcollection ----
+      match /collections/{collectionId} {
+        allow get: if isValidId(userId) && isValidId(collectionId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(collectionId) &&
+          isValidCollection(incoming(), userId, collectionId) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+
+        allow update: if isValidCollection(incoming(), userId, collectionId) &&
+          isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(collectionId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'updatedAt', 'serverUpdatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(collectionId) && isVerifiedOwner(userId);
+      }
+
+      // ---- Tags Subcollection ----
+      match /tags/{tagId} {
+        allow get: if isValidId(userId) && isValidId(tagId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(tagId) &&
+          isValidTag(incoming(), userId, tagId) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+
+        allow update: if isValidTag(incoming(), userId, tagId) &&
+          isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(tagId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'serverUpdatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(tagId) && isVerifiedOwner(userId);
+      }
+
+      // ---- Items Subcollection ----
+      match /items/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isValidItem(incoming(), userId, itemId) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time &&
+          collectionExistsForOwner(userId, incoming().collectionId);
+
+        allow update: if isValidItem(incoming(), userId, itemId) &&
+          isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          (
+            // Action: Full edit
+            (incoming().diff(existing()).affectedKeys().hasOnly([
+              'url', 'title', 'description', 'imageUrl', 'hasLocalImages',
+              'platform', 'domain', 'collectionId', 'note', 'isRead',
+              'isArchived', 'updatedAt', 'reminderAt', 'ocrText',
+              'normalizedUrl', 'tagIds', 'serverUpdatedAt'
+            ]) && collectionExistsForOwner(userId, incoming().collectionId)) ||
+            // Action: Archive / Unarchive
+            incoming().diff(existing()).affectedKeys().hasOnly(['isArchived', 'updatedAt', 'serverUpdatedAt']) ||
+            // Action: Move collection
+            (incoming().diff(existing()).affectedKeys().hasOnly(['collectionId', 'updatedAt', 'serverUpdatedAt']) &&
+              collectionExistsForOwner(userId, incoming().collectionId)) ||
+            // Action: Batch tag update
+            incoming().diff(existing()).affectedKeys().hasOnly(['tagIds', 'updatedAt', 'serverUpdatedAt'])
+          );
+
+        allow delete: if isValidId(userId) && isValidId(itemId) && isVerifiedOwner(userId);
+      }
+    }
+  }
+}

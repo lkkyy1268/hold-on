@@ -1,0 +1,6 @@
+{
+  "name": "先放這 HoldOn",
+  "description": "專為 iPhone 打造的離線收藏與靈感暫存 PWA。支援多圖附加、提醒時間、重複網址偵測、年度回顧與 Android 相容 JSON 備份。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
