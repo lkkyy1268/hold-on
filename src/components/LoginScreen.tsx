@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
 import { UserRound } from 'lucide-react';
-import { auth, googleProvider } from '../firebase';
+import { mapAuthErrorMessage, signInWithGoogleSmart } from '../firebase';
 
 interface LoginScreenProps {
   onGuestSignIn: () => void;
@@ -15,18 +14,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onGuestSignIn }) => {
     setErrorMsg('');
     setLoading(true);
     try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err: unknown) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setErrorMsg('');
-      } else if (code === 'auth/popup-blocked') {
-        setErrorMsg('瀏覽器封鎖了登入視窗，請允許彈出視窗後再試一次。');
-      } else if (code === 'auth/network-request-failed') {
-        setErrorMsg('目前無法連線至登入服務，請檢查網路後重試。');
-      } else {
-        setErrorMsg('登入失敗，請稍後再試一次。');
+      const mode = await signInWithGoogleSmart();
+      if (mode === 'redirect') {
+        return;
       }
+    } catch (err: unknown) {
+      setErrorMsg(mapAuthErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -42,7 +35,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onGuestSignIn }) => {
     >
       <div className="flex w-full max-w-sm flex-col items-center text-center">
         <img
-          src="/icon.svg"
+          src={`${import.meta.env.BASE_URL}icon.svg`}
           alt="先放這 HoldOn 圖示"
           className="h-20 w-20 rounded-[22px] border shadow-lg"
           style={{ borderColor: 'var(--border-strong)' }}

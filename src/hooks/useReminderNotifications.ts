@@ -44,10 +44,11 @@ async function showSystemNotification(title: string, body: string, tag?: string)
   if (typeof window === 'undefined' || typeof Notification === 'undefined') return false;
   if (Notification.permission !== 'granted') return false;
 
+  const iconUrl = `${import.meta.env.BASE_URL}pwa-192x192.png`;
   const options: NotificationOptions = {
     body,
-    icon: '/pwa-192x192.png',
-    badge: '/pwa-192x192.png',
+    icon: iconUrl,
+    badge: iconUrl,
     tag: tag || `holdon-${Date.now()}`,
   };
 

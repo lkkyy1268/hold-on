@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { getRedirectResult, onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { Bell, Bookmark, Folder, Settings, WifiOff, X } from 'lucide-react';
-import { auth, googleProvider } from './firebase';
+import { auth, mapAuthErrorMessage, signInWithGoogleSmart } from './firebase';
 import {
   ActiveTab,
   FilterState,
@@ -150,37 +150,72 @@ export default function App() {
     saveThemePalette(palette);
   }, [palette]);
 
-  // Auth Readiness Gate
+  // Auth Readiness Gate (with timeout fallback so iOS Safari/PWA never stalls on a dark screen)
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      if (nextUser) {
-        setIsGuest(false);
-        writeGuestFlag(false);
-        return;
+    let settled = false;
+    const fallbackTimer = window.setTimeout(() => {
+      if (!settled) {
+        setAuthReady(true);
       }
-      if (!readGuestFlag()) {
-        setRawCollections([]);
-        setCollectionEmojiMap({});
-        setTags([]);
-        setRawItems([]);
-        setLocalImagesMap({});
-        setFilters(INITIAL_FILTERS);
-        setActiveTab('home');
-        setShowPalettePage(false);
-        setWrappedOpen(false);
-        setFormOpen(false);
-        setEditingItem(null);
-        setDetailItem(null);
-        setLightbox(null);
-        setBatchMoveIds(null);
-        setBatchTagIds(null);
-        setDeleteConfirm(null);
-        setDataLoading(false);
+    }, 3000);
+
+    // Complete pending redirect sign-in on iOS Safari / standalone PWA
+    void getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) {
+          setIsGuest(false);
+          writeGuestFlag(false);
+          notify('已登入 Google 帳號', 'accent');
+        }
+      })
+      .catch((err: unknown) => {
+        const msg = mapAuthErrorMessage(err);
+        if (msg) notify(msg, 'danger');
+      });
+
+    const unsub = onAuthStateChanged(
+      auth,
+      (nextUser) => {
+        settled = true;
+        window.clearTimeout(fallbackTimer);
+        setUser(nextUser);
+        setAuthReady(true);
+        if (nextUser) {
+          setIsGuest(false);
+          writeGuestFlag(false);
+          return;
+        }
+        if (!readGuestFlag()) {
+          setRawCollections([]);
+          setCollectionEmojiMap({});
+          setTags([]);
+          setRawItems([]);
+          setLocalImagesMap({});
+          setFilters(INITIAL_FILTERS);
+          setActiveTab('home');
+          setShowPalettePage(false);
+          setWrappedOpen(false);
+          setFormOpen(false);
+          setEditingItem(null);
+          setDetailItem(null);
+          setLightbox(null);
+          setBatchMoveIds(null);
+          setBatchTagIds(null);
+          setDeleteConfirm(null);
+          setDataLoading(false);
+        }
+      },
+      (err) => {
+        console.warn('Auth state check error:', err);
+        settled = true;
+        window.clearTimeout(fallbackTimer);
+        setAuthReady(true);
       }
-    });
-    return unsub;
+    );
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      unsub();
+    };
   }, []);
 
   const uid = user?.uid || (isGuest ? GUEST_UID : null);
@@ -759,12 +794,13 @@ export default function App() {
 
   const handleGoogleSignInFromSettings = useCallback(async () => {
     try {
-      await signInWithPopup(auth, googleProvider);
-      notify('已登入 Google 帳號', 'accent');
+      const mode = await signInWithGoogleSmart();
+      if (mode === 'popup') {
+        notify('已登入 Google 帳號', 'accent');
+      }
     } catch (err: unknown) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
-      notify('登入失敗，請稍後再試', 'danger');
+      const msg = mapAuthErrorMessage(err);
+      if (msg) notify(msg, 'danger');
     }
   }, [notify]);
 
@@ -796,16 +832,24 @@ export default function App() {
   const handleTabChange = (tab: ActiveTab) => {
     setActiveTab(tab);
     setShowPalettePage(false);
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  if (!authReady) {
+  if (!authReady && !isGuest) {
     return (
       <div
-        className="flex min-h-dvh items-center justify-center"
-        style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-muted)' }}
+        className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6"
+        style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
       >
-        <p className="text-[14px]">驗證登入狀態…</p>
+        <img
+          src={`${import.meta.env.BASE_URL}icon.svg`}
+          alt="先放這 HoldOn"
+          className="h-14 w-14 rounded-2xl border opacity-90"
+          style={{ borderColor: 'var(--border-strong)' }}
+        />
+        <p className="text-[14px]" style={{ color: 'var(--text-secondary)' }}>
+          正在載入「先放這」…
+        </p>
       </div>
     );
   }
