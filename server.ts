@@ -3,6 +3,7 @@ import net from 'node:net';
 import path from 'node:path';
 import express, { Request, Response } from 'express';
 import { createServer as createViteServer } from 'vite';
+import { registerPushRoutes } from './server/pushService';
 
 const PORT = Number(process.env.PORT) || 3000;
 const FETCH_TIMEOUT_MS = 6000;
@@ -266,6 +267,9 @@ async function fetchHtmlWithSafeRedirects(startUrl: string): Promise<{ html: str
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+  app.use('/api/push', express.json({ limit: '64kb' }));
+
+  registerPushRoutes(app);
 
   app.get('/api/link-preview', async (req: Request, res: Response) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';

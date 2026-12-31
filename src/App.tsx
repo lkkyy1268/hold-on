@@ -316,13 +316,31 @@ export default function App() {
     [collections, tags, items]
   );
 
+  const itemsLookupRef = useRef<HoldOnItem[]>([]);
+  itemsLookupRef.current = items;
+
+  const handleOpenReminderItem = useCallback((itemId: string) => {
+    const found = itemsLookupRef.current.find((it) => it.id === itemId);
+    if (found) {
+      setActiveTab('home');
+      setShowPalettePage(false);
+      setDetailItem({ item: found, label: '提醒到期' });
+    }
+  }, []);
+
   const {
     permission: notificationPermission,
     dueQueue,
+    pushSupported,
+    pushServerReady,
+    pushSubscribed,
+    pushBusy,
     requestPermission: requestNotificationPermission,
+    enableBackgroundPush,
+    disableBackgroundPush,
     sendTestNotification,
     dismissDue,
-  } = useReminderNotifications(items, Boolean(user || isGuest));
+  } = useReminderNotifications(items, Boolean(user || isGuest), uid, handleOpenReminderItem);
 
   // Keep open detail modal synced with updated item
   useEffect(() => {
@@ -1051,7 +1069,13 @@ export default function App() {
             onSignOut={() => void handleSignOut()}
             onGoogleSignIn={() => void handleGoogleSignInFromSettings()}
             notificationPermission={notificationPermission}
+            pushSupported={pushSupported}
+            pushServerReady={pushServerReady}
+            pushSubscribed={pushSubscribed}
+            pushBusy={pushBusy}
             onRequestNotificationPermission={requestNotificationPermission}
+            onEnableBackgroundPush={enableBackgroundPush}
+            onDisableBackgroundPush={disableBackgroundPush}
             onSendTestNotification={sendTestNotification}
             onNotify={notify}
           />

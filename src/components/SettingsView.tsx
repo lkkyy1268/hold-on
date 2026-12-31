@@ -36,8 +36,14 @@ interface SettingsViewProps {
   onSignOut: () => void;
   onGoogleSignIn: () => void;
   notificationPermission: NotificationPermissionState;
+  pushSupported: boolean;
+  pushServerReady: boolean;
+  pushSubscribed: boolean;
+  pushBusy: boolean;
   onRequestNotificationPermission: () => Promise<NotificationPermissionState>;
-  onSendTestNotification: () => Promise<boolean>;
+  onEnableBackgroundPush: () => Promise<{ ok: boolean; reason?: string }>;
+  onDisableBackgroundPush: () => Promise<void>;
+  onSendTestNotification: () => Promise<'push' | 'local' | 'failed'>;
   onNotify: (msg: string, tone?: 'default' | 'accent' | 'danger') => void;
 }
 
@@ -56,7 +62,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSignOut,
   onGoogleSignIn,
   notificationPermission,
+  pushSupported,
+  pushServerReady,
+  pushSubscribed,
+  pushBusy,
   onRequestNotificationPermission,
+  onEnableBackgroundPush,
+  onDisableBackgroundPush,
   onSendTestNotification,
   onNotify,
 }) => {
@@ -273,11 +285,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
                 style={{
                   backgroundColor:
-                    notificationPermission === 'granted'
+                    pushSubscribed || notificationPermission === 'granted'
                       ? 'var(--accent-secondary-soft)'
                       : 'var(--bg-surface-2)',
                   color:
-                    notificationPermission === 'granted'
+                    pushSubscribed || notificationPermission === 'granted'
                       ? 'var(--accent-secondary)'
                       : 'var(--text-secondary)',
                 }}
@@ -286,69 +298,154 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </span>
               <div className="min-w-0">
                 <p className="text-[15px] font-medium" style={{ color: 'var(--text-primary)' }}>
-                  {notificationPermission === 'granted'
-                    ? '已開啟提醒通知'
-                    : notificationPermission === 'denied'
-                      ? '瀏覽器已封鎖通知'
-                      : notificationPermission === 'unsupported'
-                        ? '僅支援應用內提醒'
-                        : '尚未開啟系統通知'}
+                  {pushSubscribed
+                    ? '已開啟背景推播提醒'
+                    : isIOS && !isInstalled
+                      ? '加入主畫面以啟用 iPhone 推播'
+                      : notificationPermission === 'denied'
+                        ? '已封鎖通知權限'
+                        : pushServerReady && pushSupported
+                          ? '尚未開啟背景推播'
+                          : notificationPermission === 'granted'
+                            ? '已開啟應用提醒通知'
+                            : notificationPermission === 'unsupported'
+                              ? '僅支援應用內提醒'
+                              : '尚未開啟系統通知'}
                 </p>
-                <p className="text-[12px] truncate" style={{ color: 'var(--text-muted)' }}>
-                  {notificationPermission === 'granted'
-                    ? '到期時會顯示系統通知與頁面橫幅'
-                    : notificationPermission === 'denied'
-                      ? '請到瀏覽器設定允許通知；應用內仍會提醒'
-                      : notificationPermission === 'unsupported'
-                        ? '此瀏覽器環境無法發送系統通知'
-                        : '開啟後到期時會跳出提醒通知'}
+                <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                  {pushSubscribed
+                    ? '關閉 App 或鎖屏時，時間到也會直接通知'
+                    : isIOS && !isInstalled
+                      ? 'iOS 規定須從主畫面圖示打開 App 才能接收背景通知'
+                      : notificationPermission === 'denied'
+                        ? '請到手機「設定 → 通知」或瀏覽器設定允許通知'
+                        : pushServerReady && pushSupported
+                          ? '開啟後就算關閉 App 也能準時收到提醒'
+                          : notificationPermission === 'granted'
+                            ? '目前網站無推播主機，打開 App 時會顯示提醒'
+                            : notificationPermission === 'unsupported'
+                              ? '此瀏覽器環境無法發送系統通知'
+                              : '開啟後到期時會跳出提醒通知'}
                 </p>
               </div>
             </div>
 
-            {notificationPermission === 'default' && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const next = await onRequestNotificationPermission();
-                  if (next === 'granted') {
-                    onNotify('已開啟提醒通知', 'accent');
-                  } else if (next === 'denied') {
-                    onNotify('未允許通知，請至瀏覽器設定開啟', 'danger');
-                  }
-                }}
-                className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl px-3.5 text-[13px] font-semibold whitespace-nowrap"
-                style={{
-                  backgroundColor: 'var(--accent-primary)',
-                  color: 'var(--accent-primary-ink)',
-                }}
-              >
-                開啟通知
-              </button>
-            )}
-
-            {notificationPermission === 'granted' && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const ok = await onSendTestNotification();
-                  onNotify(
-                    ok ? '已發送測試通知' : '無法顯示系統通知，請檢查系統勿擾設定',
-                    ok ? 'accent' : 'danger'
-                  );
-                }}
-                className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl border px-3.5 text-[13px] font-medium whitespace-nowrap hover:bg-white/5"
-                style={{
-                  borderColor: 'var(--border-strong)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                測試通知
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {isIOS && !isInstalled ? (
+                <button
+                  type="button"
+                  onClick={() => setShowIOSGuide(true)}
+                  className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl px-3.5 text-[13px] font-semibold whitespace-nowrap"
+                  style={{
+                    backgroundColor: 'var(--accent-primary)',
+                    color: 'var(--accent-primary-ink)',
+                  }}
+                >
+                  查看步驟
+                </button>
+              ) : pushSubscribed ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={async () => {
+                      const mode = await onSendTestNotification();
+                      if (mode === 'push') {
+                        onNotify('已送出背景測試推播，可先鎖屏查看', 'accent');
+                      } else if (mode === 'local') {
+                        onNotify('已發送本機測試通知', 'accent');
+                      } else {
+                        onNotify('無法發送測試通知，請檢查系統通知與勿擾設定', 'danger');
+                      }
+                    }}
+                    className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl border px-3.5 text-[13px] font-medium whitespace-nowrap hover:bg-white/5 disabled:opacity-50"
+                    style={{
+                      borderColor: 'var(--border-strong)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    測試推播
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={async () => {
+                      await onDisableBackgroundPush();
+                      onNotify('已關閉背景推播');
+                    }}
+                    className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl border px-3 text-[13px] whitespace-nowrap hover:bg-white/5 disabled:opacity-50"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    停用
+                  </button>
+                </>
+              ) : pushServerReady && pushSupported && notificationPermission !== 'denied' ? (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={async () => {
+                    const res = await onEnableBackgroundPush();
+                    if (res.ok) {
+                      onNotify('已開啟背景推播，提醒時間會自動同步', 'accent');
+                    } else {
+                      onNotify(res.reason || '無法開啟背景推播', 'danger');
+                    }
+                  }}
+                  className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl px-3.5 text-[13px] font-semibold whitespace-nowrap disabled:opacity-50"
+                  style={{
+                    backgroundColor: 'var(--accent-primary)',
+                    color: 'var(--accent-primary-ink)',
+                  }}
+                >
+                  {pushBusy ? '開啟中…' : '開啟背景推播'}
+                </button>
+              ) : notificationPermission === 'default' ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const next = await onRequestNotificationPermission();
+                    if (next === 'granted') {
+                      onNotify('已開啟提醒通知', 'accent');
+                    } else if (next === 'denied') {
+                      onNotify('未允許通知，請至系統設定開啟', 'danger');
+                    }
+                  }}
+                  className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl px-3.5 text-[13px] font-semibold whitespace-nowrap"
+                  style={{
+                    backgroundColor: 'var(--accent-primary)',
+                    color: 'var(--accent-primary-ink)',
+                  }}
+                >
+                  開啟通知
+                </button>
+              ) : notificationPermission === 'granted' ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const mode = await onSendTestNotification();
+                    onNotify(
+                      mode !== 'failed' ? '已發送測試通知' : '無法顯示系統通知，請檢查勿擾設定',
+                      mode !== 'failed' ? 'accent' : 'danger'
+                    );
+                  }}
+                  className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl border px-3.5 text-[13px] font-medium whitespace-nowrap hover:bg-white/5"
+                  style={{
+                    borderColor: 'var(--border-strong)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  測試通知
+                </button>
+              ) : null}
+            </div>
           </div>
           <p className="px-1 text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-            開啟頁面或切回 App 時會自動檢查到期提醒，同時顯示應用內提醒橫幅；若在 iPhone 上關閉 App 後仍需背景推播，需先「加入主畫面」並搭配推播伺服器。
+            {pushServerReady
+              ? 'iPhone 需為 iOS 16.4 以上並從「主畫面」打開 App；開啟背景推播後，點擊通知即可直接跳回該筆收藏。'
+              : '目前網址是純靜態網站，沒有連接推播伺服器，因此在 iOS 上只有打開或切回 App 時才會檢查並跳出提醒。'}
           </p>
         </section>
 

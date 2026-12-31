@@ -1,12 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HoldOnItem } from '../types';
 import { formatReminderLabel } from '../utils/url';
+import {
+  fetchPushConfig,
+  getActivePushSubscription,
+  isIOSDevice,
+  isStandalonePWA,
+  isWebPushSupported,
+  sendServerTestPush,
+  subscribeDeviceToPush,
+  syncRemindersToPushServer,
+  unsubscribeDeviceFromPush,
+} from '../utils/push';
 
 export type NotificationPermissionState = 'granted' | 'denied' | 'default' | 'unsupported';
 
 const LS_NOTIFIED_KEY = 'holdon_notified_reminders_v1';
 const CHECK_INTERVAL_MS = 15_000;
 const MAX_STORED_KEYS = 500;
+const SYNC_DEBOUNCE_MS = 600;
 
 function getPermissionState(): NotificationPermissionState {
   if (typeof window === 'undefined' || typeof Notification === 'undefined') {
@@ -72,12 +84,107 @@ async function showSystemNotification(title: string, body: string, tag?: string)
   }
 }
 
-export function useReminderNotifications(items: HoldOnItem[], enabled: boolean) {
+export function useReminderNotifications(
+  items: HoldOnItem[],
+  enabled: boolean,
+  userKey: string | null,
+  onOpenReminderItem?: (itemId: string) => void
+) {
   const [permission, setPermission] = useState<NotificationPermissionState>(() => getPermissionState());
   const [dueQueue, setDueQueue] = useState<HoldOnItem[]>([]);
-  const notifiedRef = useRef<Set<string>>(new Set(readNotifiedKeys()));
+  const [pushServerReady, setPushServerReady] = useState(false);
+  const [vapidPublicKey, setVapidPublicKey] = useState('');
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
 
-  // Sync permission state if user changed it in browser settings
+  const isIOS = isIOSDevice();
+  const isStandalone = isStandalonePWA();
+  const pushSupported = isWebPushSupported();
+
+  const notifiedRef = useRef<Set<string>>(new Set(readNotifiedKeys()));
+  const itemsRef = useRef<HoldOnItem[]>(items);
+  itemsRef.current = items;
+  const openItemRef = useRef(onOpenReminderItem);
+  openItemRef.current = onOpenReminderItem;
+
+  // Listen for Service Worker notification clicks -> open target saved item
+  useEffect(() => {
+    if (!enabled || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+
+    const handleMessage = (event: MessageEvent<{ type?: string; itemId?: string }>) => {
+      if (event.data?.type === 'HOLDON_OPEN_ITEM' && typeof event.data.itemId === 'string') {
+        openItemRef.current?.(event.data.itemId);
+      }
+    };
+
+    navigator.serviceWorker.addEventListener('message', handleMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleMessage);
+    };
+  }, [enabled]);
+
+  // Handle ?openItem=<id> when opened cold from an iOS push notification
+  useEffect(() => {
+    if (!enabled || items.length === 0 || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const openItemId = params.get('openItem');
+    if (!openItemId) return;
+
+    const exists = items.some((it) => it.id === openItemId);
+    if (!exists) return;
+
+    openItemRef.current?.(openItemId);
+    params.delete('openItem');
+    const nextSearch = params.toString();
+    const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', cleanUrl);
+  }, [enabled, items]);
+
+  // Check push server availability and existing browser subscription
+  useEffect(() => {
+    if (!enabled) {
+      setPushSubscribed(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const cfg = await fetchPushConfig();
+      if (cancelled) return;
+      setPushServerReady(cfg.available);
+      setVapidPublicKey(cfg.publicKey);
+
+      if (cfg.available && isWebPushSupported()) {
+        const existing = await getActivePushSubscription();
+        if (cancelled) return;
+        const active = Boolean(existing && Notification.permission === 'granted');
+        setPushSubscribed(active);
+        if (active && cfg.publicKey) {
+          // Keep server-side subscription linked to the current signed-in account / guest token
+          const ok = await subscribeDeviceToPush(cfg.publicKey);
+          if (!cancelled && ok) {
+            await syncRemindersToPushServer(itemsRef.current);
+          }
+        }
+      } else {
+        setPushSubscribed(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, userKey]);
+
+  // Debounced sync of active reminders to the push server whenever items change
+  useEffect(() => {
+    if (!enabled || !pushSubscribed || !pushServerReady) return;
+    const timer = window.setTimeout(() => {
+      void syncRemindersToPushServer(items);
+    }, SYNC_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [enabled, pushSubscribed, pushServerReady, items, userKey]);
+
+  // Sync permission state if user changed it in browser/iOS Settings
   useEffect(() => {
     const syncPerm = () => setPermission(getPermissionState());
     document.addEventListener('visibilitychange', syncPerm);
@@ -108,7 +215,7 @@ export function useReminderNotifications(items: HoldOnItem[], enabled: boolean) 
     );
   }, [items, enabled]);
 
-  // Periodically check for due reminders (and on foreground return)
+  // Periodically check for due reminders in foreground (and on return from background)
   useEffect(() => {
     if (!enabled) return;
 
@@ -128,16 +235,19 @@ export function useReminderNotifications(items: HoldOnItem[], enabled: boolean) 
         changed = true;
         newlyDue.push(item);
 
-        const bodyParts = [
-          item.title || item.url || '有一則提醒已到期',
-          item.note ? item.note.slice(0, 60) : '',
-        ].filter(Boolean);
+        // If background Web Push isn't subscribed, show local foreground notification
+        if (!pushSubscribed) {
+          const bodyParts = [
+            item.title || item.url || '有一則提醒已到期',
+            item.note ? item.note.slice(0, 60) : '',
+          ].filter(Boolean);
 
-        void showSystemNotification(
-          '先放這 · 提醒到期',
-          bodyParts.join(' — '),
-          `holdon-rem-${item.id}`
-        );
+          void showSystemNotification(
+            '先放這 · 提醒到期',
+            bodyParts.join(' — '),
+            `holdon-rem-${item.id}`
+          );
+        }
       }
 
       if (changed) {
@@ -166,7 +276,7 @@ export function useReminderNotifications(items: HoldOnItem[], enabled: boolean) 
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', checkDue);
     };
-  }, [items, enabled]);
+  }, [items, enabled, pushSubscribed]);
 
   const requestPermission = useCallback(async (): Promise<NotificationPermissionState> => {
     if (typeof window === 'undefined' || typeof Notification === 'undefined') {
@@ -176,25 +286,96 @@ export function useReminderNotifications(items: HoldOnItem[], enabled: boolean) 
     try {
       const next = await Notification.requestPermission();
       setPermission(next);
+
+      // Immediately subscribe to Web Push when user taps Allow inside supported PWA
+      if (next === 'granted' && pushServerReady && vapidPublicKey && isWebPushSupported()) {
+        setPushBusy(true);
+        try {
+          const ok = await subscribeDeviceToPush(vapidPublicKey);
+          setPushSubscribed(ok);
+          if (ok) {
+            await syncRemindersToPushServer(itemsRef.current);
+          }
+        } catch (err) {
+          console.warn('Auto push subscription failed:', err);
+        } finally {
+          setPushBusy(false);
+        }
+      }
+
       return next;
     } catch {
       const current = getPermissionState();
       setPermission(current);
       return current;
     }
+  }, [pushServerReady, vapidPublicKey]);
+
+  const enableBackgroundPush = useCallback(async (): Promise<{ ok: boolean; reason?: string }> => {
+    if (!isWebPushSupported()) {
+      if (isIOS && !isStandalone) {
+        return { ok: false, reason: '請先從 Safari 點選「加入主畫面」，再從主畫面圖示打開 App' };
+      }
+      return { ok: false, reason: '目前瀏覽器不支援背景推播' };
+    }
+    if (!pushServerReady || !vapidPublicKey) {
+      return { ok: false, reason: '目前網站主機沒有推播後端，僅能使用應用內提醒' };
+    }
+
+    setPushBusy(true);
+    try {
+      let nextPerm: NotificationPermissionState = getPermissionState();
+      if (nextPerm === 'default') {
+        nextPerm = await Notification.requestPermission();
+        setPermission(nextPerm);
+      }
+      if (nextPerm !== 'granted') {
+        return { ok: false, reason: '請在系統設定中允許「先放這」發送通知' };
+      }
+
+      const ok = await subscribeDeviceToPush(vapidPublicKey);
+      setPushSubscribed(ok);
+      if (ok) {
+        await syncRemindersToPushServer(itemsRef.current);
+        return { ok: true };
+      }
+      return { ok: false, reason: '推播伺服器連線失敗，請稍後再試' };
+    } catch (err) {
+      console.warn('enableBackgroundPush error:', err);
+      return { ok: false, reason: '開啟推播失敗，請確認已從主畫面開啟並允許通知' };
+    } finally {
+      setPushBusy(false);
+    }
+  }, [isIOS, isStandalone, pushServerReady, vapidPublicKey]);
+
+  const disableBackgroundPush = useCallback(async (): Promise<void> => {
+    setPushBusy(true);
+    try {
+      await unsubscribeDeviceFromPush();
+      setPushSubscribed(false);
+    } finally {
+      setPushBusy(false);
+    }
   }, []);
 
-  const sendTestNotification = useCallback(async (): Promise<boolean> => {
+  const sendTestNotification = useCallback(async (): Promise<'push' | 'local' | 'failed'> => {
     if (permission !== 'granted') {
       const next = await requestPermission();
-      if (next !== 'granted') return false;
+      if (next !== 'granted') return 'failed';
     }
-    return showSystemNotification(
+
+    if (pushSubscribed && pushServerReady) {
+      const pushed = await sendServerTestPush();
+      if (pushed) return 'push';
+    }
+
+    const shown = await showSystemNotification(
       '先放這 · 測試通知',
       `提醒通知已正常運作（${formatReminderLabel(Date.now()).label}）`,
       'holdon-test-notification'
     );
-  }, [permission, requestPermission]);
+    return shown ? 'local' : 'failed';
+  }, [permission, requestPermission, pushSubscribed, pushServerReady]);
 
   const dismissDue = useCallback((itemId: string) => {
     setDueQueue((prev) => prev.filter((it) => it.id !== itemId));
@@ -203,7 +384,15 @@ export function useReminderNotifications(items: HoldOnItem[], enabled: boolean) 
   return {
     permission,
     dueQueue,
+    pushSupported,
+    pushServerReady,
+    pushSubscribed,
+    pushBusy,
+    isIOS,
+    isStandalone,
     requestPermission,
+    enableBackgroundPush,
+    disableBackgroundPush,
     sendTestNotification,
     dismissDue,
   };
